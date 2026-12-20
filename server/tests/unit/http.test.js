@@ -104,6 +104,34 @@ describe('HTTP layer (no DB)', () => {
     expect(findLeaks(buildOpenApiDocument())).toEqual([]);
   });
 
+  it('every OpenAPI "pattern" is a flag-free regex that Swagger UI can use', async () => {
+    const { buildOpenApiDocument } = await import('../../src/config/swagger.js');
+    const patterns = [];
+    const walk = (node) => {
+      if (node && typeof node === 'object') {
+        if (typeof node.pattern === 'string') patterns.push(node.pattern);
+        Object.values(node).forEach(walk);
+      }
+    };
+    walk(buildOpenApiDocument());
+    expect(patterns.length).toBeGreaterThan(0);
+    for (const p of patterns) {
+      expect(p, `pattern leaked regex flags: ${p}`).not.toMatch(/\/[dgimsuvy]*$/);
+      expect(() => new RegExp(p)).not.toThrow();
+    }
+  });
+
+  it('the documented id pattern accepts real ObjectIds (any case) and rejects bad ones', async () => {
+    const { buildOpenApiDocument } = await import('../../src/config/swagger.js');
+    const doc = buildOpenApiDocument();
+    const idParam = doc.paths['/api/applications/{id}'].get.parameters.find((p) => p.name === 'id');
+    const re = new RegExp(idParam.schema.pattern);
+    expect(re.test('6b27e24363f9b3b5e4a7c6ea')).toBe(true);
+    expect(re.test('6B27E24363F9B3B5E4A7C6EA')).toBe(true);
+    expect(re.test('not-an-id')).toBe(false);
+    expect(re.test('6b27e24363f9b3b5e4a7c6e')).toBe(false); // 23 chars
+  });
+
   it('sets Helmet headers and CORS for the allowed origin only', async () => {
     const ok = await request(app).get('/api/docs.json').set('Origin', 'http://localhost:3000');
     expect(ok.headers['x-content-type-options']).toBe('nosniff');

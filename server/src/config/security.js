@@ -40,4 +40,5 @@ export const rateLimits = Object.freeze({
   login: { windowMs: FIFTEEN_MIN, limit: 10 }, // failed attempts per IP + email
   authPerIp: { windowMs: FIFTEEN_MIN, limit: 50 }, // register+login per IP, any email
   refresh: { windowMs: FIFTEEN_MIN, limit: 30 }, // per IP
+  pipelinePerUser: { windowMs: 60 * 1000, limit: 10 }, // sync / process / apply, per user
 });

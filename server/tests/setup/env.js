@@ -8,3 +8,8 @@ process.env.JWT_ACCESS_SECRET = 'test-access-secret-0123456789-abcdefghijklmnop'
 process.env.JWT_REFRESH_SECRET = 'test-refresh-secret-9876543210-qrstuvwxyzabcd';
 process.env.LOG_LEVEL = 'silent';
 process.env.DEFAULT_TIMEZONE = 'Asia/Kolkata';
+process.env.GOOGLE_CLIENT_ID = 'test-client-id.apps.googleusercontent.com';
+process.env.GOOGLE_CLIENT_SECRET = 'test-client-secret';
+process.env.GOOGLE_REDIRECT_URI = 'http://localhost:8080/api/gmail/callback';
+// 32 zero-ish bytes for tests only (base64).
+process.env.TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');

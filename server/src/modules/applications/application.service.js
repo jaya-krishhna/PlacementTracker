@@ -2,6 +2,7 @@
 import { env } from '../../config/env.js';
 import { AppError } from '../../common/errors/AppError.js';
 import { applicationRepository } from './application.repository.js';
+import { emailEventRepository } from '../emails/emailEvent.repository.js';
 import { companyKey, roleKey } from './processors/normalise.js';
 import { inferEmploymentType } from './processors/employmentType.js';
 import { parseDateInput } from './processors/dates.js';
@@ -83,7 +84,8 @@ async function update(userId, id, patch) {
 async function remove(userId, id) {
   const deleted = await applicationRepository.remove(userId, id);
   if (!deleted) throw notFound();
-  // Phase 4: also set applicationId = null on this user's linked email_events.
+  // Data rule: MongoDB has no cascades, so unlink this user's emails here.
+  await emailEventRepository.unlinkApplication(userId, id);
 }
 
 export const applicationService = { create, get, list, update, remove };

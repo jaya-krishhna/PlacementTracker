@@ -24,3 +24,22 @@ export const APPLICATION_MODES = Object.freeze([
 ]);
 
 export const APPLICATION_SOURCES = Object.freeze(['manual', 'email']);
+
+// ---- Phase 4: senders and email events ----
+
+export const SENDER_RULE_KINDS = Object.freeze(['address', 'domain']);
+export const SENDER_RULE_STATUSES = Object.freeze(['pending', 'approved', 'excluded']);
+export const SENDER_RULE_SOURCES = Object.freeze(['detected', 'manual']);
+
+// pending_sender -> queued -> processing -> extracted -> applied,
+// with side exits needs_review, ignored and failed.
+export const EMAIL_EVENT_STATUSES = Object.freeze([
+  'pending_sender',
+  'queued',
+  'processing',
+  'extracted',
+  'applied',
+  'needs_review',
+  'ignored',
+  'failed',
+]);

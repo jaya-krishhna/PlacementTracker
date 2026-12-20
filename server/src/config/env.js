@@ -3,6 +3,11 @@
 // message listing only the variable NAMES (never their values).
 import { z } from 'zod';
 
+function is32ByteBase64Key(value) {
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(value)) return false;
+  return Buffer.from(value, 'base64').length === 32;
+}
+
 function isValidTimeZone(tz) {
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: tz });
@@ -30,6 +35,16 @@ const envSchema = z
       .default('info'),
     // Number of reverse-proxy hops to trust for req.ip (0 = none, local dev).
     TRUST_PROXY: z.coerce.number().int().min(0).default(0),
+    // ---- Phase 3: Gmail OAuth ----
+    GOOGLE_CLIENT_ID: z.string().min(1),
+    GOOGLE_CLIENT_SECRET: z.string().min(1),
+    GOOGLE_REDIRECT_URI: z
+      .url({ protocol: /^https?$/ })
+      .refine((v) => !v.endsWith('/'), { message: 'must not end with a trailing slash' }),
+    // 32 random bytes, base64. Encrypts Gmail refresh tokens at rest (AES-256-GCM).
+    TOKEN_ENCRYPTION_KEY: z.string().refine(is32ByteBase64Key, {
+      message: 'must be 32 bytes encoded as base64 (44 characters)',
+    }),
     // IANA time zone used for date-only inputs ("2026-03-14" = midnight here).
     DEFAULT_TIMEZONE: z
       .string()

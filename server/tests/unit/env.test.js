@@ -6,6 +6,10 @@ const valid = {
   MONGODB_URI: 'mongodb://u:p@127.0.0.1:27017/db?authSource=db',
   JWT_ACCESS_SECRET: 'a'.repeat(40),
   JWT_REFRESH_SECRET: 'b'.repeat(40),
+  GOOGLE_CLIENT_ID: 'id.apps.googleusercontent.com',
+  GOOGLE_CLIENT_SECRET: 'secret',
+  GOOGLE_REDIRECT_URI: 'http://localhost:8080/api/gmail/callback',
+  TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
 };
 
 describe('parseEnv', () => {
@@ -36,5 +40,24 @@ describe('parseEnv', () => {
     expect(r.errors.join('\n')).toMatch(/MONGODB_URI/);
     // values are never echoed
     expect(r.errors.join('\n')).not.toMatch(/postgres/);
+  });
+
+  it('rejects a redirect URI with a trailing slash', () => {
+    const r = parseEnv({ ...valid, GOOGLE_REDIRECT_URI: 'http://localhost:8080/api/gmail/callback/' });
+    expect(r.ok).toBe(false);
+    expect(r.errors.join('\n')).toMatch(/GOOGLE_REDIRECT_URI/);
+  });
+
+  it('requires TOKEN_ENCRYPTION_KEY to be exactly 32 bytes of base64', () => {
+    for (const bad of [Buffer.alloc(16).toString('base64'), 'not-base64!', 'a'.repeat(44)]) {
+      const r = parseEnv({ ...valid, TOKEN_ENCRYPTION_KEY: bad });
+      expect(r.ok, bad).toBe(false);
+      expect(r.errors.join('\n')).toMatch(/TOKEN_ENCRYPTION_KEY/);
+    }
+  });
+
+  it('rejects an invalid time zone', () => {
+    const r = parseEnv({ ...valid, DEFAULT_TIMEZONE: 'Mars/Olympus' });
+    expect(r.ok).toBe(false);
   });
 });

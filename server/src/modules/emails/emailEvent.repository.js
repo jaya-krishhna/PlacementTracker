@@ -1,0 +1,118 @@
+// The only place that talks to the EmailEvent model. Every query includes userId.
+// (sanitizeFilter is ON: our own operators are wrapped in mongoose.trusted().)
+import mongoose from 'mongoose';
+import { EmailEvent } from './emailEvent.model.js';
+import { toPlain } from '../../common/utils/mongo.js';
+
+const { trusted } = mongoose;
+
+// Statuses a sender decision may still move an email between. Anything that
+// has reached the AI (processing/extracted/applied/...) is never touched.
+export const SENDER_DECIDABLE_STATUSES = Object.freeze(['pending_sender', 'queued', 'ignored']);
+
+function escapeRegex(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Of the given Gmail IDs, returns the set already stored for this user. */
+async function findExistingMessageIds(userId, gmailMessageIds) {
+  if (gmailMessageIds.length === 0) return new Set();
+  const docs = await EmailEvent.find(
+    { userId, gmailMessageId: trusted({ $in: gmailMessageIds }) },
+    { gmailMessageId: 1 },
+  ).lean();
+  return new Set(docs.map((d) => d.gmailMessageId));
+}
+
+/**
+ * Inserts one email record. Returns true if inserted, false if it already
+ * existed (unique index), so a retried or overlapping sync never duplicates.
+ */
+async function insertIfNew(userId, data) {
+  const res = await EmailEvent.updateOne(
+    { userId, gmailMessageId: data.gmailMessageId },
+    { $setOnInsert: { ...data, userId } },
+    { upsert: true },
+  );
+  return (res.upsertedCount ?? 0) === 1;
+}
+
+async function list(userId, { status, page, limit }) {
+  const filter = { userId };
+  if (status) filter.status = status;
+  const [docs, total] = await Promise.all([
+    EmailEvent.find(filter)
+      .sort({ receivedAt: -1, _id: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean(),
+    EmailEvent.countDocuments(filter),
+  ]);
+  return { items: docs.map(toPlain), total };
+}
+
+/**
+ * Emails a sender rule could affect, still in a sender-decidable state.
+ * `ignored` only counts when the AI never saw it (so a "not job related"
+ * result from Phase 5 is never re-queued by a sender change). Note: `aiResult`
+ * joins the schema in Phase 5; until then strictQuery drops that condition,
+ * which is correct because no email has an AI result yet.
+ */
+async function findDecidableForRule(userId, rule) {
+  const senderMatch =
+    rule.kind === 'address'
+      ? { fromAddress: rule.value }
+      : { fromDomain: trusted({ $regex: `(^|\\.)${escapeRegex(rule.value)}$` }) };
+  const docs = await EmailEvent.find(
+    {
+      userId,
+      ...senderMatch,
+      $or: [
+        { status: trusted({ $in: ['pending_sender', 'queued'] }) },
+        { status: 'ignored', aiResult: trusted({ $exists: false }) },
+      ],
+    },
+    { _id: 1, fromAddress: 1, fromDomain: 1, status: 1 },
+  ).lean();
+  return docs.map(toPlain);
+}
+
+/** Moves the given emails to `status`, only if they are still sender-decidable. */
+async function setStatusIfDecidable(userId, ids, status) {
+  if (ids.length === 0) return 0;
+  const res = await EmailEvent.updateMany(
+    { userId, _id: trusted({ $in: ids }), status: trusted({ $in: [...SENDER_DECIDABLE_STATUSES] }) },
+    { $set: { status } },
+  );
+  return res.modifiedCount;
+}
+
+async function countByStatus(userId) {
+  const rows = await EmailEvent.aggregate([
+    { $match: { userId: new mongoose.Types.ObjectId(String(userId)) } },
+    { $group: { _id: '$status', count: { $sum: 1 } } },
+  ]);
+  return Object.fromEntries(rows.map((r) => [r._id, r.count]));
+}
+
+/** Data rule: deleting an application unlinks its emails. */
+async function unlinkApplication(userId, applicationId) {
+  const res = await EmailEvent.updateMany({ userId, applicationId }, { $set: { applicationId: null } });
+  return res.modifiedCount;
+}
+
+async function deleteAllForUser(userId) {
+  const res = await EmailEvent.deleteMany({ userId });
+  return res.deletedCount;
+}
+
+export const emailEventRepository = {
+  findExistingMessageIds,
+  insertIfNew,
+  list,
+  findDecidableForRule,
+  setStatusIfDecidable,
+  countByStatus,
+  unlinkApplication,
+  deleteAllForUser,
+};

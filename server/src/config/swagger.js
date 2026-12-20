@@ -7,6 +7,9 @@ import '../modules/health/health.openapi.js';
 import '../modules/auth/auth.openapi.js';
 import '../modules/applications/application.openapi.js';
 import '../modules/dashboard/dashboard.openapi.js';
+import '../modules/gmail/gmail.openapi.js';
+import '../modules/senders/sender.openapi.js';
+import '../modules/emails/email.openapi.js';
 
 let cached;
 
@@ -15,13 +18,13 @@ export function buildOpenApiDocument() {
     openapi: '3.0.3',
     info: {
       title: 'Placement Tracker API',
-      version: '0.2.0',
+      version: '0.4.0',
       description:
         'Log in with POST /api/auth/login, copy `accessToken`, ' +
         'click **Authorize** and paste it. The refresh cookie is handled by the browser.',
     },
     servers: [{ url: '/' }],
-    tags: [{ name: 'Health' }, { name: 'Auth' }, { name: 'Applications' }, { name: 'Dashboard' }],
+    tags: [{ name: 'Health' }, { name: 'Auth' }, { name: 'Applications' }, { name: 'Dashboard' }, { name: 'Gmail' }, { name: 'Senders' }, { name: 'Emails' }],
   });
   return cached;
 }

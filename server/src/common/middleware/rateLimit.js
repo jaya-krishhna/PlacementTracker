@@ -47,3 +47,7 @@ export const createAuthPerIpLimiter = () =>
   build(rateLimits.authPerIp, { keyGenerator: ipKey, skipSuccessfulRequests: true });
 
 export const createRefreshLimiter = () => build(rateLimits.refresh, { keyGenerator: ipKey });
+
+// Per logged-in user (use AFTER requireAuth). For sync, process and apply.
+export const createPerUserLimiter = (config = rateLimits.pipelinePerUser) =>
+  build(config, { keyGenerator: (req) => `user:${req.auth?.userId ?? ipKey(req)}` });
