@@ -1,0 +1,25 @@
+// Builds the OpenAPI document from the registry. Each module's *.openapi.js
+// file registers its paths; add new modules to the imports below.
+// This file must not import env or the database (scripts/build-openapi.js uses it).
+import { OpenApiGeneratorV3 } from '@asteasolutions/zod-to-openapi';
+import { registry } from '../common/openapi/registry.js';
+import '../modules/health/health.openapi.js';
+import '../modules/auth/auth.openapi.js';
+
+let cached;
+
+export function buildOpenApiDocument() {
+  cached ??= new OpenApiGeneratorV3(registry.definitions).generateDocument({
+    openapi: '3.0.3',
+    info: {
+      title: 'Placement Tracker API',
+      version: '0.1.0',
+      description:
+        'Phase 1: authentication. Log in with POST /api/auth/login, copy `accessToken`, ' +
+        'click **Authorize** and paste it. The refresh cookie is handled by the browser.',
+    },
+    servers: [{ url: '/' }],
+    tags: [{ name: 'Health' }, { name: 'Auth' }],
+  });
+  return cached;
+}

@@ -1,0 +1,35 @@
+// Entry point: connect to MongoDB, then listen. Shuts down cleanly on signals.
+import { env } from './config/env.js';
+import { logger } from './common/logger.js';
+import { connectDb, disconnectDb } from './config/db.js';
+import { createApp } from './app.js';
+import { passwordService } from './modules/auth/password.service.js';
+
+async function main() {
+  await connectDb(env.MONGODB_URI);
+  await passwordService.warmUp(); // precompute the dummy hash used for timing equalisation
+
+  const app = createApp();
+  const server = app.listen(env.PORT, () => {
+    logger.info(`API listening on http://localhost:${env.PORT} (docs: /api/docs)`);
+  });
+
+  let shuttingDown = false;
+  const shutdown = async (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    logger.info({ signal }, 'Shutting down');
+    server.close(async () => {
+      await disconnectDb().catch(() => {});
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(1), 10_000).unref();
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+}
+
+main().catch((err) => {
+  logger.fatal({ err: { name: err?.name, message: err?.message } }, 'Failed to start server');
+  process.exit(1);
+});
