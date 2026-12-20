@@ -3,6 +3,15 @@
 // message listing only the variable NAMES (never their values).
 import { z } from 'zod';
 
+function isValidTimeZone(tz) {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -21,6 +30,11 @@ const envSchema = z
       .default('info'),
     // Number of reverse-proxy hops to trust for req.ip (0 = none, local dev).
     TRUST_PROXY: z.coerce.number().int().min(0).default(0),
+    // IANA time zone used for date-only inputs ("2026-03-14" = midnight here).
+    DEFAULT_TIMEZONE: z
+      .string()
+      .default('Asia/Kolkata')
+      .refine(isValidTimeZone, { message: 'must be a valid IANA time zone, e.g. Asia/Kolkata' }),
   })
   .refine((e) => e.JWT_ACCESS_SECRET !== e.JWT_REFRESH_SECRET, {
     path: ['JWT_REFRESH_SECRET'],

@@ -30,7 +30,7 @@ async function incrementTokenVersion(userId) {
   const doc = await User.findOneAndUpdate(
     { _id: userId },
     { $inc: { tokenVersion: 1 } },
-    { new: true, projection: { tokenVersion: 1 } },
+    { returnDocument: 'after', projection: { tokenVersion: 1 } },
   ).lean();
   return doc ? doc.tokenVersion : null;
 }

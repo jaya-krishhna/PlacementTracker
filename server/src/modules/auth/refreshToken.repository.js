@@ -20,7 +20,7 @@ async function markRotated(userId, tokenHash, replacedByHash) {
   const doc = await RefreshToken.findOneAndUpdate(
     { userId, tokenHash, revokedAt: null },
     { $set: { revokedAt: new Date(), replacedByHash } },
-    { new: true },
+    { returnDocument: 'after' },
   ).lean();
   return toPlain(doc);
 }

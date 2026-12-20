@@ -15,6 +15,8 @@ import { notFound } from './common/middleware/notFound.js';
 import { errorHandler } from './common/middleware/error.js';
 import { createHealthRouter } from './modules/health/health.routes.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
+import { createApplicationRouter } from './modules/applications/application.routes.js';
+import { createDashboardRouter } from './modules/dashboard/dashboard.routes.js';
 
 export function createApp() {
   const app = express();
@@ -62,6 +64,8 @@ export function createApp() {
   );
 
   app.use('/api/auth', createAuthRouter());
+  app.use('/api/applications', createApplicationRouter());
+  app.use('/api/dashboard', createDashboardRouter());
 
   app.use(notFound);
   app.use(errorHandler);

@@ -29,8 +29,8 @@ export const loginBody = z
   })
   .openapi('LoginRequest');
 
-/** For endpoints that take no body / no query: anything sent is rejected. */
-export const emptyObject = z.strictObject({});
+// Shared schema, re-exported so existing imports keep working.
+export { emptyObject } from '../../common/validation/schemas.js';
 
 // ---- Responses (documentation + tests) ----
 
