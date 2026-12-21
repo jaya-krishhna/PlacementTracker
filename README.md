@@ -486,6 +486,7 @@ I used the **Code0 VS Code extension** as a code-aware assistant: it reads the r
 - **Single server instance:** run locks and rate limits are kept in memory, which is right for one instance; several instances would need a shared store such as Redis.
 - **One Gmail account and one label per user.**
 - **Runs on `http://localhost`:** hosting it publicly would need HTTPS (secure cookies switch on automatically when `APP_BASE_URL` uses `https`).
+- **Logout and access tokens:** a normal logout revokes the refresh token, but an access token already issued stays valid until it expires (at most 15 minutes); the web app discards it from memory immediately. "Log out everywhere" invalidates all access tokens at once.
 
 **Future work**
 
