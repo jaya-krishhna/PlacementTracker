@@ -18,7 +18,7 @@ export function buildOpenApiDocument() {
     openapi: '3.0.3',
     info: {
       title: 'Placement Tracker API',
-      version: '0.5.0',
+      version: '0.6.0',
       description:
         'Log in with POST /api/auth/login, copy `accessToken`, ' +
         'click **Authorize** and paste it. The refresh cookie is handled by the browser.',

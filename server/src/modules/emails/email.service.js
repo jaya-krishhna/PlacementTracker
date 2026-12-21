@@ -14,6 +14,10 @@ function toEmailResponse(e) {
     receivedAt: iso(e.receivedAt),
     status: e.status,
     applicationId: e.applicationId ? String(e.applicationId) : null,
+    matchMethod: e.matchMethod ?? null,
+    applyOutcome: e.applyOutcome ?? null,
+    reviewReason: e.reviewReason ?? null,
+    candidateApplicationIds: (e.candidateApplicationIds ?? []).map(String),
     ai: e.aiResult ?? null, // validated extraction; never contains the body
     aiMeta: e.aiMeta
       ? {

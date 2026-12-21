@@ -2,10 +2,15 @@ import mongoose from 'mongoose';
 import { secureToJSON } from '../../common/utils/mongo.js';
 import { EMAIL_EVENT_STATUSES } from '../../common/enums.js';
 
+// thread | company_role | single_open | create (automatic) | manual (review panel)
+export const MATCH_METHODS = Object.freeze(['thread', 'company_role', 'single_open', 'create', 'manual']);
+// created | updated | filled_only (an older email that only filled empty fields)
+export const APPLY_OUTCOMES = Object.freeze(['created', 'updated', 'filled_only']);
+
 const { ObjectId } = mongoose.Schema.Types;
 
-// Metadata, status, the AI result (Phase 5) and the link to an application.
-// Phase 6 adds the matching fields. The email BODY is never stored here.
+// Metadata, status, the AI result (Phase 5), matching (Phase 6) and the link
+// to an application. The email BODY is never stored here.
 const emailEventSchema = new mongoose.Schema(
   {
     userId: { type: ObjectId, ref: 'User', required: true },
@@ -29,6 +34,12 @@ const emailEventSchema = new mongoose.Schema(
     },
     confidence: { type: Number, min: 0, max: 1, default: null },
     applicationId: { type: ObjectId, default: null },
+    // Phase 6: matching
+    matchMethod: { type: String, enum: [...MATCH_METHODS, null], default: null },
+    applyOutcome: { type: String, enum: [...APPLY_OUTCOMES, null], default: null },
+    reviewReason: { type: String, default: null, maxlength: 64 },
+    candidateApplicationIds: { type: [ObjectId], default: [] },
+    applyClaimedAt: { type: Date, default: null }, // atomic claim while applying
     error: { type: String, default: null, maxlength: 500 },
   },
   { timestamps: true, toJSON: { transform: secureToJSON } },

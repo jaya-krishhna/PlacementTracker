@@ -166,7 +166,16 @@ async function resetForReprocess(userId, id) {
       ],
     },
     {
-      $set: { status: 'queued', retryCount: 0, error: null, confidence: null },
+      $set: {
+        status: 'queued',
+        retryCount: 0,
+        error: null,
+        confidence: null,
+        matchMethod: null,
+        applyOutcome: null,
+        reviewReason: null,
+        candidateApplicationIds: [],
+      },
       $unset: { aiResult: 1, aiMeta: 1 },
     },
     { returnDocument: 'after' },
@@ -181,10 +190,96 @@ async function countQueued(userId) {
   });
 }
 
-/** Data rule: deleting an application unlinks its emails. */
+// ---- Phase 6: applying ----
+
+export const APPLY_CLAIM_STALE_MS = 5 * 60 * 1000;
+
+/**
+ * Atomically claims the OLDEST extracted email for applying. A claim older
+ * than APPLY_CLAIM_STALE_MS (crashed run) can be taken over. Only one worker
+ * can hold a given email at a time.
+ */
+async function claimNextExtracted(userId, now = new Date()) {
+  const doc = await EmailEvent.findOneAndUpdate(
+    {
+      userId,
+      status: 'extracted',
+      $or: [
+        { applyClaimedAt: null },
+        { applyClaimedAt: trusted({ $lt: new Date(now.getTime() - APPLY_CLAIM_STALE_MS) }) },
+      ],
+    },
+    { $set: { applyClaimedAt: now } },
+    { sort: { receivedAt: 1, _id: 1 }, returnDocument: 'after' },
+  ).lean();
+  return toPlain(doc);
+}
+
+async function releaseApplyClaim(userId, id) {
+  await EmailEvent.updateOne({ userId, _id: id }, { $set: { applyClaimedAt: null } });
+}
+
+/** Most recent application linked to another email in the same thread. */
+async function findThreadApplicationId(userId, threadId, excludeEmailId) {
+  if (!threadId) return null;
+  const doc = await EmailEvent.findOne(
+    { userId, threadId, _id: trusted({ $ne: excludeEmailId }), applicationId: trusted({ $ne: null }) },
+    { applicationId: 1 },
+  )
+    .sort({ receivedAt: -1 })
+    .lean();
+  return doc ? String(doc.applicationId) : null;
+}
+
+/** Final step of applying: only after the application write succeeded. */
+async function markApplied(userId, id, { applicationId, matchMethod, applyOutcome }) {
+  const res = await EmailEvent.updateOne(
+    { userId, _id: id, status: trusted({ $in: ['extracted', 'needs_review'] }) },
+    {
+      $set: {
+        status: 'applied',
+        applicationId,
+        matchMethod,
+        applyOutcome,
+        reviewReason: null,
+        candidateApplicationIds: [],
+        applyClaimedAt: null,
+      },
+    },
+  );
+  return res.modifiedCount === 1;
+}
+
+async function markNeedsReview(userId, id, { reviewReason, candidateApplicationIds }) {
+  await EmailEvent.updateOne(
+    { userId, _id: id, status: 'extracted' },
+    { $set: { status: 'needs_review', reviewReason, candidateApplicationIds, applyClaimedAt: null } },
+  );
+}
+
+/** Review panel "dismiss": the email is kept but never applied. */
+async function dismissReview(userId, id) {
+  const res = await EmailEvent.updateOne(
+    { userId, _id: id, status: 'needs_review' },
+    { $set: { status: 'ignored', reviewReason: 'dismissed', candidateApplicationIds: [] } },
+  );
+  return res.modifiedCount === 1;
+}
+
+async function countByStatusValue(userId, status) {
+  return EmailEvent.countDocuments({ userId, status });
+}
+
+/** Data rule: deleting an application unlinks its emails (and drops it from review candidates). */
 async function unlinkApplication(userId, applicationId) {
-  const res = await EmailEvent.updateMany({ userId, applicationId }, { $set: { applicationId: null } });
-  return res.modifiedCount;
+  const [linked] = await Promise.all([
+    EmailEvent.updateMany({ userId, applicationId }, { $set: { applicationId: null } }),
+    EmailEvent.updateMany(
+      { userId, candidateApplicationIds: applicationId },
+      { $pull: { candidateApplicationIds: applicationId } },
+    ),
+  ]);
+  return linked.modifiedCount;
 }
 
 async function deleteAllForUser(userId) {
@@ -207,6 +302,13 @@ export const emailEventRepository = {
   findById,
   resetForReprocess,
   countQueued,
+  claimNextExtracted,
+  releaseApplyClaim,
+  findThreadApplicationId,
+  markApplied,
+  markNeedsReview,
+  dismissReview,
+  countByStatusValue,
   unlinkApplication,
   deleteAllForUser,
 };

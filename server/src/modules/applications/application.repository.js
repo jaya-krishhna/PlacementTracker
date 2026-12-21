@@ -105,6 +105,34 @@ async function findUpcoming(userId, from, to, limit) {
   return docs.map(toPlain);
 }
 
+// ---- Phase 6: applying emails ----
+
+async function findByCompanyKey(userId, key) {
+  return (await Application.find({ userId, companyKey: key }).lean()).map(toPlain);
+}
+
+async function findByCreatedFromEmail(userId, emailEventId) {
+  return toPlain(await Application.findOne({ userId, createdFromEmailEventId: emailEventId }).lean());
+}
+
+/**
+ * Updates from an email only if this email is NEWER than the last applied one
+ * (checked atomically in the filter). Returns null when the application has
+ * moved on in the meantime, so the caller can fall back to filling empty fields.
+ */
+async function updateIfNewer(userId, id, set, receivedAt) {
+  const doc = await Application.findOneAndUpdate(
+    {
+      _id: id,
+      userId,
+      $or: [{ lastEmailAt: null }, { lastEmailAt: trusted({ $lt: new Date(receivedAt) }) }],
+    },
+    { $set: set },
+    { returnDocument: 'after', runValidators: true },
+  ).lean();
+  return toPlain(doc);
+}
+
 export const applicationRepository = {
   create,
   findById,
@@ -114,4 +142,7 @@ export const applicationRepository = {
   countByStatus,
   countActionRequired,
   findUpcoming,
+  findByCompanyKey,
+  findByCreatedFromEmail,
+  updateIfNewer,
 };

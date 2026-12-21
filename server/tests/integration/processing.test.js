@@ -3,6 +3,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import { inspect } from 'node:util';
+import { AiError } from '../../src/ai/providers/errors.js';
 
 const BODY_MARKER = 'ZEBRA-BODY-MARKER-7731';
 
