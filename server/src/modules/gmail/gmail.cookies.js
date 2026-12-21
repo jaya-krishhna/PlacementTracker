@@ -1,13 +1,13 @@
 // HTTP-only helpers for the OAuth nonce cookie (used by the controller).
 // SameSite=Lax (not Strict) because the callback is a top-level redirect from
 // accounts.google.com, and Strict cookies are not sent on cross-site navigations.
-import { isProduction } from '../../config/env.js';
+import { usesHttps } from '../../config/env.js';
 import { STATE_TTL_SECONDS } from './oauthState.js';
 
 const NAME = 'pt_oauth_nonce';
 const OPTIONS = Object.freeze({
   httpOnly: true,
-  secure: isProduction,
+  secure: usesHttps,
   sameSite: 'lax',
   path: '/api/gmail/callback',
 });

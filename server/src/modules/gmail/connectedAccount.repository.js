@@ -1,4 +1,5 @@
 // The only place that talks to the ConnectedAccount model. Every query includes userId.
+import mongoose from 'mongoose';
 import { ConnectedAccount } from './connectedAccount.model.js';
 import { toPlain } from '../../common/utils/mongo.js';
 
@@ -35,10 +36,20 @@ async function removeByUser(userId) {
   return res.deletedCount === 1;
 }
 
+/** Users the scheduler should run for: active connections with a label chosen. */
+async function findSchedulableUserIds() {
+  const docs = await ConnectedAccount.find(
+    { status: 'active', labelId: mongoose.trusted({ $ne: null }) },
+    { userId: 1 },
+  ).lean();
+  return docs.map((d) => String(d.userId));
+}
+
 export const connectedAccountRepository = {
   findByUser,
   findByUserWithToken,
   upsert,
   update,
   removeByUser,
+  findSchedulableUserIds,
 };

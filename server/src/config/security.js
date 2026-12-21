@@ -1,6 +1,6 @@
 // Every security-related constant lives here, so tuning never touches logic.
 import argon2 from 'argon2';
-import { isProduction } from './env.js';
+import { usesHttps } from './env.js';
 import { passwordPolicy, REFRESH_COOKIE_NAME } from './constants.js';
 
 export { passwordPolicy };
@@ -18,7 +18,7 @@ export const refreshCookie = Object.freeze({
   name: REFRESH_COOKIE_NAME,
   options: Object.freeze({
     httpOnly: true,
-    secure: isProduction, // localhost is plain http in dev
+    secure: usesHttps, // only over HTTPS; http://localhost (dev or Docker) cannot use Secure cookies
     sameSite: 'strict', // localhost:3000 and localhost:8080 are the same site
     path: '/api/auth', // cookie only travels to auth endpoints
   }),

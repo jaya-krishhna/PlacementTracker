@@ -12,6 +12,7 @@ process.env.GOOGLE_CLIENT_ID = 'test-client-id.apps.googleusercontent.com';
 process.env.GOOGLE_CLIENT_SECRET = 'test-client-secret';
 process.env.GOOGLE_REDIRECT_URI = 'http://localhost:8080/api/gmail/callback';
 // 32 zero-ish bytes for tests only (base64).
+process.env.SCHEDULER_ENABLED = 'false';
 process.env.AI_PROVIDER = 'fake';
 process.env.AI_PRIMARY_MODEL = '';
 process.env.AI_PRIMARY_API_KEY = '';

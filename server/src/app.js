@@ -6,7 +6,7 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import { pinoHttp } from 'pino-http';
 import swaggerUi from 'swagger-ui-express';
-import { env, isProduction } from './config/env.js';
+import { env, usesHttps } from './config/env.js';
 import { buildOpenApiDocument } from './config/swagger.js';
 import { logger } from './common/logger.js';
 import { newId } from './common/utils/crypto.js';
@@ -43,7 +43,7 @@ export function createApp() {
       contentSecurityPolicy: {
         directives: {
           // Plain-http localhost would break if assets were upgraded to https.
-          upgradeInsecureRequests: isProduction ? [] : null,
+          upgradeInsecureRequests: usesHttps ? [] : null,
         },
       },
     }),

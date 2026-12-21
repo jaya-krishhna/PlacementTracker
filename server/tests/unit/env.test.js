@@ -60,4 +60,11 @@ describe('parseEnv', () => {
     const r = parseEnv({ ...valid, DEFAULT_TIMEZONE: 'Mars/Olympus' });
     expect(r.ok).toBe(false);
   });
+
+  it('accepts MongoDB credentials given separately, but only as a pair', () => {
+    expect(parseEnv({ ...valid, MONGODB_URI: 'mongodb://mongo:27017/db', MONGODB_USERNAME: 'pt_app', MONGODB_PASSWORD: 'p@ss:w/rd#1%' }).ok).toBe(true);
+    const half = parseEnv({ ...valid, MONGODB_USERNAME: 'pt_app' });
+    expect(half.ok).toBe(false);
+    expect(half.errors.join('\n')).toMatch(/MONGODB_PASSWORD/);
+  });
 });

@@ -8,8 +8,9 @@ import { logger } from '../common/logger.js';
 mongoose.set('strictQuery', true);
 mongoose.set('sanitizeFilter', true);
 
-export async function connectDb(uri) {
-  await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
+/** `auth` ({ username, password }) is optional; when given it is sent as-is, no URL-encoding needed. */
+export async function connectDb(uri, { auth } = {}) {
+  await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000, ...(auth ? { auth } : {}) });
   // Make sure unique / TTL indexes exist before we serve traffic.
   await Promise.all(Object.values(mongoose.models).map((m) => m.init()));
   logger.info({ db: mongoose.connection.name }, 'MongoDB connected');
