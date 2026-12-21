@@ -23,8 +23,9 @@ Placement Tracker is a private web app for students. You route recruiter emails 
 11. [Environment variables](#environment-variables)
 12. [Project structure](#project-structure)
 13. [Testing](#testing)
-14. [Troubleshooting](#troubleshooting)
-15. [Known limitations and future work](#known-limitations-and-future-work)
+15. [AI development experience (Code0)](#ai-development-experience-code0)
+16. [Known limitations and future work](#known-limitations-and-future-work)
+
 
 ---
 
@@ -446,6 +447,34 @@ Gmail and Gemini are replaced with fakes in tests, so no real account or API key
 | Google shows `redirect_uri_mismatch` | The redirect URI in Google Cloud must be exactly `http://localhost:8080/api/gmail/callback` |
 | Process says the AI rejected the key or model | Check `AI_PRIMARY_API_KEY` and `AI_PRIMARY_MODEL`, then `docker compose up -d` |
 | Gmail page shows **Reconnect** after about a week | Expected while the Google app is in Testing mode (see below). Click Reconnect |
+
+---
+
+## AI development experience (Code0)
+
+I used the **Code0 VS Code extension** as a code-aware assistant: it reads the repository itself (listing folders, opening files, searching, checking the git diff), so I could ask questions about the real code instead of pasting snippets. I treated its answers as a first draft and checked each claim against the source before relying on it. Other AI assistants were also used during development; the tasks below are the ones done with Code0.
+
+![Code0 in VS Code](docs/screenshots/CODE0_working.png)
+
+### Task 1: Understanding the authentication flow
+
+**Asked Code0:** to walk through signup, login, JWT issuing and token revocation, naming the files and functions involved at each step, and to say which parts came from its index and which from my working tree.
+
+**How it helped:** it explored the repository on its own (about 15 files) and produced a step-by-step map of each flow: route → controller → `auth.service.js` → `token.service.js` and the repositories, including refresh-token rotation, reuse detection and the `tokenVersion` check behind "log out everywhere". This was a fast way to confirm the layering was consistent end to end.
+
+**What I verified:** I traced every step in the code. The map was accurate apart from one detail: it said the auth middleware attaches `{ userId, tokenVersion }` to the request, but `authenticateAccessToken` returns only `{ userId }` (`auth.service.js`), which is what `requireAuth` stores. Its answer on index vs. working tree was generic rather than file by file.
+
+**Outcome:** a verified understanding of the auth flow, which I used for the security review below and for this README's Security section.
+
+### Task 2: Security review of the auth module
+
+**Asked Code0:** to review password hashing, JWT secret handling, token expiry, revocation logic, input validation and leaked secrets, rating each finding by severity.
+
+**How it helped:** it confirmed the key controls with file references: Argon2id with OWASP parameters plus a dummy hash against timing attacks, JWT secrets validated for length and required to differ, 15-minute / 7-day token lifetimes, strict Zod validation, `.env` files ignored by git, and secret redaction in logs.
+
+**What I verified:** it rated everything "Low" and mostly listed strengths, so I checked its claims myself. Its revocation finding mixed up two functions: a normal `logout` only revokes the refresh-token family, while `logout-all` also increments `tokenVersion`. So after a normal logout, an access token that was already issued stays valid until it expires (up to 15 minutes), a low-severity gap the review missed.
+
+**Outcome:** no critical issues; one accepted low-severity limitation, now documented under [Known limitations](#known-limitations-and-future-work).
 
 ---
 
