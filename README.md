@@ -163,7 +163,7 @@ flowchart TD
 ### 1. Get the code
 
 ```bash
-git clone https://github.com/<your-username>/placement-tracker.git
+git clone https://github.com/jaya-krishhna/PlacementTracker.git
 cd placement-tracker
 ```
 
