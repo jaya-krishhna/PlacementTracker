@@ -132,7 +132,33 @@ function openMailbox(refreshToken) {
         date: headers.date ?? '',
       };
     },
+
+    /**
+     * The body as { plain, html } strings (either may be ''). Used only at
+     * processing time; callers must never store or log it. Attachments skipped.
+     */
+    async getMessageBody(messageId) {
+      const res = await call(() => gmail.users.messages.get({ userId: 'me', id: messageId, format: 'full' }));
+      return extractBodyParts(res.data?.payload);
+    },
   };
+}
+
+/** Pure: walks a Gmail MIME tree and decodes the first text/plain and text/html parts. */
+export function extractBodyParts(payload) {
+  const found = { plain: '', html: '' };
+  const decode = (data) => Buffer.from(String(data), 'base64url').toString('utf8');
+  const visit = (part) => {
+    if (!part || (found.plain && found.html)) return;
+    const isAttachment = Boolean(part.filename) || Boolean(part.body?.attachmentId);
+    if (!isAttachment && part.body?.data) {
+      if (part.mimeType === 'text/plain' && !found.plain) found.plain = decode(part.body.data);
+      if (part.mimeType === 'text/html' && !found.html) found.html = decode(part.body.data);
+    }
+    for (const child of part.parts ?? []) visit(child);
+  };
+  visit(payload);
+  return found;
 }
 
 /** Revokes the grant at Google. */

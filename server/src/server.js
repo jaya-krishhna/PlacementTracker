@@ -4,8 +4,10 @@ import { logger } from './common/logger.js';
 import { connectDb, disconnectDb } from './config/db.js';
 import { createApp } from './app.js';
 import { passwordService } from './modules/auth/password.service.js';
+import { getAiProvider } from './ai/provider.factory.js';
 
 async function main() {
+  getAiProvider(); // fail fast if the AI provider is misconfigured
   await connectDb(env.MONGODB_URI);
   await passwordService.warmUp(); // precompute the dummy hash used for timing equalisation
 

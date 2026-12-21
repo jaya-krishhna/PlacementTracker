@@ -1,130 +1,87 @@
-import { describe, it, expect } from 'vitest';
-import { parseFrom } from '../../src/modules/senders/processors/parseFrom.js';
-import {
-  resolveSenderStatus,
-  domainCovers,
-  emailStatusFor,
-} from '../../src/modules/senders/processors/resolveStatus.js';
-import { isFreeMailDomain } from '../../src/modules/senders/processors/freeMailDomains.js';
-import { buildEmailRecord, detectedSenderEntries } from '../../src/modules/emails/sync.service.js';
-import { tryAcquire, release, isHeld } from '../../src/common/utils/userLock.js';
+// Captures the filters the email repository sends to Mongoose and casts them
+// with sanitizeFilter + strictQuery ON, so our own operators are proven to
+// survive (and not be silently wrapped in $eq). No database needed.
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import '../../src/config/db.js';
+import { EmailEvent } from '../../src/modules/emails/emailEvent.model.js';
+import { emailEventRepository } from '../../src/modules/emails/emailEvent.repository.js';
 
-describe('parseFrom', () => {
-  it.each([
-    ['"Stripe Recruiting" <jobs@mail.stripe.com>', 'jobs@mail.stripe.com', 'mail.stripe.com', 'Stripe Recruiting'],
-    ['Stripe Recruiting <Jobs@Stripe.COM>', 'jobs@stripe.com', 'stripe.com', 'Stripe Recruiting'],
-    ['jobs@stripe.com', 'jobs@stripe.com', 'stripe.com', null],
-    ['<no-reply@myworkday.com>', 'no-reply@myworkday.com', 'myworkday.com', null],
-    ['"Doe, Jane (HR)" <jane.doe@acme.co.in>', 'jane.doe@acme.co.in', 'acme.co.in', 'Doe, Jane (HR)'],
-    ['jobs@stripe.com (Stripe Jobs)', 'jobs@stripe.com', 'stripe.com', 'Stripe Jobs'],
-    ['"Quoted \\"Name\\"" <a+tag@x.io>', 'a+tag@x.io', 'x.io', 'Quoted "Name"'],
-  ])('%s', (header, address, domain, name) => {
-    expect(parseFrom(header)).toEqual({ address, domain, name });
+const userId = '6650f0c2a1b2c3d4e5f60718';
+
+/** Returns the filter from the first call of a spy, then restores the real method. */
+function captured(spy) {
+  const filter = spy.mock.calls[0][0];
+  spy.mockRestore();
+  return filter;
+}
+
+function cast(filter) {
+  const q = EmailEvent.find(filter);
+  q._castConditions();
+  if (q.error()) throw q.error();
+  return JSON.parse(JSON.stringify(q.getFilter()));
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('emailEventRepository filters', () => {
+  it('findExistingMessageIds uses a real $in', async () => {
+    const spy = vi.spyOn(EmailEvent, 'find').mockReturnValue({ lean: async () => [] });
+    await emailEventRepository.findExistingMessageIds(userId, ['a', 'b']);
+    expect(cast(captured(spy))).toEqual({ userId, gmailMessageId: { $in: ['a', 'b'] } });
   });
 
-  it.each(['', 'Undisclosed recipients', 'Name <not-an-email>', '<@stripe.com>', 'a@localhost', null])(
-    'returns null for %j',
-    (header) => {
-      expect(parseFrom(header)).toBeNull();
-    },
-  );
-});
-
-describe('domainCovers', () => {
-  it('covers the domain itself and its subdomains only', () => {
-    expect(domainCovers('stripe.com', 'stripe.com')).toBe(true);
-    expect(domainCovers('stripe.com', 'mail.stripe.com')).toBe(true);
-    expect(domainCovers('stripe.com', 'a.b.stripe.com')).toBe(true);
-    expect(domainCovers('stripe.com', 'notstripe.com')).toBe(false);
-    expect(domainCovers('stripe.com', 'stripe.com.evil.io')).toBe(false);
-    expect(domainCovers('mail.stripe.com', 'stripe.com')).toBe(false);
-  });
-});
-
-describe('resolveSenderStatus precedence', () => {
-  const sender = { address: 'jobs@mail.stripe.com', domain: 'mail.stripe.com' };
-  const rule = (kind, value, status) => ({ kind, value, status });
-
-  it.each([
-    ['no rules', [], 'pending'],
-    ['only pending rules', [rule('address', 'jobs@mail.stripe.com', 'pending'), rule('domain', 'mail.stripe.com', 'pending')], 'pending'],
-    ['approved domain', [rule('domain', 'mail.stripe.com', 'approved')], 'approved'],
-    ['approved parent domain covers subdomain', [rule('domain', 'stripe.com', 'approved')], 'approved'],
-    ['address rule beats domain rule (exclude address, approve domain)', [rule('domain', 'stripe.com', 'approved'), rule('address', 'jobs@mail.stripe.com', 'excluded')], 'excluded'],
-    ['address rule beats domain rule (approve address, exclude domain)', [rule('domain', 'stripe.com', 'excluded'), rule('address', 'jobs@mail.stripe.com', 'approved')], 'approved'],
-    ['exclusion beats approval at domain level', [rule('domain', 'stripe.com', 'approved'), rule('domain', 'mail.stripe.com', 'excluded')], 'excluded'],
-    ['pending address does not override approved domain', [rule('address', 'jobs@mail.stripe.com', 'pending'), rule('domain', 'stripe.com', 'approved')], 'approved'],
-    ['unrelated rules ignored', [rule('domain', 'google.com', 'approved'), rule('address', 'x@mail.stripe.com', 'approved')], 'pending'],
-  ])('%s', (_name, rules, expected) => {
-    expect(resolveSenderStatus(rules, sender)).toBe(expected);
+  it('findDecidableForRule (domain) matches the domain and subdomains via an anchored regex', async () => {
+    const spy = vi.spyOn(EmailEvent, 'find').mockReturnValue({ lean: async () => [] });
+    await emailEventRepository.findDecidableForRule(userId, { kind: 'domain', value: 'stripe.com' });
+    const filter = cast(captured(spy));
+    expect(filter.fromDomain).toEqual({ $regex: '(^|\\.)stripe\\.com$' });
+    const re = new RegExp(filter.fromDomain.$regex);
+    expect(re.test('stripe.com')).toBe(true);
+    expect(re.test('mail.stripe.com')).toBe(true);
+    expect(re.test('notstripe.com')).toBe(false);
+    expect(filter.$or[0]).toEqual({ status: { $in: ['pending_sender', 'queued'] } });
   });
 
-  it('maps sender status to the email status', () => {
-    expect(emailStatusFor('approved')).toBe('queued');
-    expect(emailStatusFor('excluded')).toBe('ignored');
-    expect(emailStatusFor('pending')).toBe('pending_sender');
-  });
-});
-
-describe('free-mail domains', () => {
-  it('recognises personal providers but not company domains', () => {
-    expect(isFreeMailDomain('gmail.com')).toBe(true);
-    expect(isFreeMailDomain('OUTLOOK.COM')).toBe(true);
-    expect(isFreeMailDomain('stripe.com')).toBe(false);
-    expect(isFreeMailDomain('zoho.com')).toBe(false); // a company that hires
-  });
-});
-
-describe('buildEmailRecord / detectedSenderEntries', () => {
-  const meta = (id, from, extra = {}) => ({ id, threadId: `t-${id}`, internalDate: 1767225600000, from, subject: 'Hi', date: '', ...extra });
-
-  it('builds a record with the resolved status and the email\'s own date', () => {
-    const rec = buildEmailRecord(meta('m1', 'Stripe <jobs@stripe.com>'), [{ kind: 'domain', value: 'stripe.com', status: 'approved' }]);
-    expect(rec).toMatchObject({
-      gmailMessageId: 'm1',
-      threadId: 't-m1',
-      fromAddress: 'jobs@stripe.com',
-      fromDomain: 'stripe.com',
-      status: 'queued',
-    });
-    expect(rec.receivedAt.toISOString()).toBe('2026-01-01T00:00:00.000Z');
+  it('findDecidableForRule (address) is an exact match', async () => {
+    const spy = vi.spyOn(EmailEvent, 'find').mockReturnValue({ lean: async () => [] });
+    await emailEventRepository.findDecidableForRule(userId, { kind: 'address', value: 'jobs@stripe.com' });
+    expect(cast(captured(spy)).fromAddress).toBe('jobs@stripe.com');
   });
 
-  it('falls back to the Date header, and ignores unparseable senders', () => {
-    const rec = buildEmailRecord(meta('m2', 'a@b.com', { internalDate: null, date: 'Thu, 1 Jan 2026 10:00:00 +0530' }), []);
-    expect(rec.receivedAt.toISOString()).toBe('2026-01-01T04:30:00.000Z');
-    expect(rec.status).toBe('pending_sender');
-    const bad = buildEmailRecord(meta('m3', 'nobody'), []);
-    expect(bad).toMatchObject({ fromAddress: null, status: 'ignored', error: 'Unparseable From header' });
+  it('claimNext picks queued or failed-with-attempts-left, oldest first, skipping already-tried ids', async () => {
+    const spy = vi.spyOn(EmailEvent, 'findOneAndUpdate').mockReturnValue({ lean: async () => null });
+    await emailEventRepository.claimNext(userId, { excludeIds: ['6650f0c2a1b2c3d4e5f60719'] });
+    const [rawFilter, update, options] = spy.mock.calls[0];
+    spy.mockRestore();
+    const filter = cast(rawFilter);
+    expect(filter.$or).toEqual([{ status: 'queued' }, { status: 'failed', retryCount: { $lt: 3 } }]);
+    expect(filter._id).toEqual({ $nin: ['6650f0c2a1b2c3d4e5f60719'] });
+    expect(update).toEqual({ $set: { status: 'processing' } });
+    expect(options).toMatchObject({ sort: { receivedAt: 1, _id: 1 }, returnDocument: 'before' });
   });
 
-  it('detects address AND domain rules, but no domain rule for personal mail', () => {
-    const entries = detectedSenderEntries([
-      { fromAddress: 'jobs@mail.stripe.com', fromDomain: 'mail.stripe.com' },
-      { fromAddress: 'jobs@mail.stripe.com', fromDomain: 'mail.stripe.com' },
-      { fromAddress: 'hr@mail.stripe.com', fromDomain: 'mail.stripe.com' },
-      { fromAddress: 'recruiter.jane@gmail.com', fromDomain: 'gmail.com' },
-      { fromAddress: null, fromDomain: null },
+  it('resetForReprocess only allows extracted, failed, needs_review, or AI-ignored emails', async () => {
+    const spy = vi.spyOn(EmailEvent, 'findOneAndUpdate').mockReturnValue({ lean: async () => null });
+    await emailEventRepository.resetForReprocess(userId, '6650f0c2a1b2c3d4e5f60719');
+    const [rawFilter, update] = spy.mock.calls[0];
+    spy.mockRestore();
+    const filter = cast(rawFilter);
+    expect(filter.$or).toEqual([
+      { status: { $in: ['extracted', 'failed', 'needs_review'] } },
+      { status: 'ignored', aiResult: { $exists: true } },
     ]);
-    const byKey = Object.fromEntries(entries.map((e) => [`${e.kind}|${e.value}`, e.count]));
-    expect(byKey).toEqual({
-      'address|jobs@mail.stripe.com': 2,
-      'address|hr@mail.stripe.com': 1,
-      'domain|mail.stripe.com': 3,
-      'address|recruiter.jane@gmail.com': 1,
-    });
+    expect(update.$unset).toEqual({ aiResult: 1, aiMeta: 1 });
   });
-});
 
-describe('userLock', () => {
-  it('allows one holder per key', () => {
-    expect(tryAcquire('sync:u1')).toBe(true);
-    expect(tryAcquire('sync:u1')).toBe(false);
-    expect(tryAcquire('sync:u2')).toBe(true);
-    release('sync:u1');
-    expect(isHeld('sync:u1')).toBe(false);
-    expect(tryAcquire('sync:u1')).toBe(true);
-    release('sync:u1');
-    release('sync:u2');
+  it('setStatusIfDecidable only touches emails still awaiting a sender decision', async () => {
+    const spy = vi.spyOn(EmailEvent, 'updateMany').mockResolvedValue({ modifiedCount: 2 });
+    const ids = ['6650f0c2a1b2c3d4e5f60719', '6650f0c2a1b2c3d4e5f6071a'];
+    await emailEventRepository.setStatusIfDecidable(userId, ids, 'queued');
+    const update = spy.mock.calls[0][1];
+    const filter = cast(captured(spy));
+    expect(filter._id).toEqual({ $in: ids });
+    expect(filter.status).toEqual({ $in: ['pending_sender', 'queued', 'ignored'] });
+    expect(update).toEqual({ $set: { status: 'queued' } });
   });
 });

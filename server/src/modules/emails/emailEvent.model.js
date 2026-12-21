@@ -4,9 +4,8 @@ import { EMAIL_EVENT_STATUSES } from '../../common/enums.js';
 
 const { ObjectId } = mongoose.Schema.Types;
 
-// Phase 4 fields only: metadata, status and the link to an application.
-// Phase 5 adds the AI fields, Phase 6 the matching fields.
-// The email BODY is never stored here.
+// Metadata, status, the AI result (Phase 5) and the link to an application.
+// Phase 6 adds the matching fields. The email BODY is never stored here.
 const emailEventSchema = new mongoose.Schema(
   {
     userId: { type: ObjectId, ref: 'User', required: true },
@@ -18,6 +17,17 @@ const emailEventSchema = new mongoose.Schema(
     receivedAt: { type: Date, required: true }, // the email's own date
     status: { type: String, enum: EMAIL_EVENT_STATUSES, default: 'pending_sender' },
     retryCount: { type: Number, default: 0, min: 0 },
+    // Phase 5: validated with Zod BEFORE saving (see emailExtraction.service).
+    // Left undefined (absent) until the AI has run, so "never extracted" is queryable.
+    aiResult: { type: mongoose.Schema.Types.Mixed, default: undefined },
+    aiMeta: {
+      type: new mongoose.Schema(
+        { provider: String, model: String, promptVersion: String, extractedAt: Date },
+        { _id: false },
+      ),
+      default: undefined,
+    },
+    confidence: { type: Number, min: 0, max: 1, default: null },
     applicationId: { type: ObjectId, default: null },
     error: { type: String, default: null, maxlength: 500 },
   },

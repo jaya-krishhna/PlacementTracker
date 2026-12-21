@@ -14,6 +14,17 @@ function toEmailResponse(e) {
     receivedAt: iso(e.receivedAt),
     status: e.status,
     applicationId: e.applicationId ? String(e.applicationId) : null,
+    ai: e.aiResult ?? null, // validated extraction; never contains the body
+    aiMeta: e.aiMeta
+      ? {
+          provider: e.aiMeta.provider,
+          model: e.aiMeta.model,
+          promptVersion: e.aiMeta.promptVersion,
+          extractedAt: iso(e.aiMeta.extractedAt),
+        }
+      : null,
+    confidence: e.confidence ?? null,
+    retryCount: e.retryCount ?? 0,
     error: e.error ?? null,
     createdAt: iso(e.createdAt),
     updatedAt: iso(e.updatedAt),
@@ -26,4 +37,5 @@ async function list(userId, query) {
   return { items: items.map(toEmailResponse), page, limit, total, totalPages: Math.ceil(total / limit) };
 }
 
+export { toEmailResponse };
 export const emailService = { list };

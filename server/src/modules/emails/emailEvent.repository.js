@@ -54,9 +54,7 @@ async function list(userId, { status, page, limit }) {
 /**
  * Emails a sender rule could affect, still in a sender-decidable state.
  * `ignored` only counts when the AI never saw it (so a "not job related"
- * result from Phase 5 is never re-queued by a sender change). Note: `aiResult`
- * joins the schema in Phase 5; until then strictQuery drops that condition,
- * which is correct because no email has an AI result yet.
+ * result from Phase 5 is never re-queued by a sender change).
  */
 async function findDecidableForRule(userId, rule) {
   const senderMatch =
@@ -95,6 +93,94 @@ async function countByStatus(userId) {
   return Object.fromEntries(rows.map((r) => [r._id, r.count]));
 }
 
+// ---- Phase 5: processing ----
+
+export const MAX_ATTEMPTS = 3;
+
+/** Emails stuck in `processing` (e.g. the server crashed) go back to the queue. */
+async function requeueStale(userId, olderThan) {
+  const res = await EmailEvent.updateMany(
+    { userId, status: 'processing', updatedAt: trusted({ $lt: olderThan }) },
+    { $set: { status: 'queued' } },
+  );
+  return res.modifiedCount;
+}
+
+/**
+ * Atomically claims the OLDEST email waiting for the AI: `queued`, or `failed`
+ * with attempts left. Only one worker can win a given email.
+ * Returns the email as it was BEFORE the claim (so its old status is known).
+ */
+async function claimNext(userId, { excludeIds = [], onlyId = null } = {}) {
+  const filter = {
+    userId,
+    $or: [{ status: 'queued' }, { status: 'failed', retryCount: trusted({ $lt: MAX_ATTEMPTS }) }],
+  };
+  if (onlyId) filter._id = onlyId;
+  else if (excludeIds.length) filter._id = trusted({ $nin: excludeIds });
+  const doc = await EmailEvent.findOneAndUpdate(
+    filter,
+    { $set: { status: 'processing' } },
+    { sort: { receivedAt: 1, _id: 1 }, returnDocument: 'before' },
+  ).lean();
+  return toPlain(doc);
+}
+
+/** Puts a claimed email back the way it was (used when a run stops early). */
+async function release(userId, id, status) {
+  await EmailEvent.updateOne({ userId, _id: id, status: 'processing' }, { $set: { status } });
+}
+
+/** Stores a VALIDATED extraction. Only applies while the email is still claimed. */
+async function saveExtraction(userId, id, { status, aiResult, aiMeta, confidence }) {
+  const res = await EmailEvent.updateOne(
+    { userId, _id: id, status: 'processing' },
+    { $set: { status, aiResult, aiMeta, confidence, error: null } },
+  );
+  return res.modifiedCount === 1;
+}
+
+/** Records a failed attempt. `final` uses up all attempts (e.g. message deleted). */
+async function markAttemptFailed(userId, id, { error, final = false }) {
+  await EmailEvent.updateOne(
+    { userId, _id: id, status: 'processing' },
+    final
+      ? { $set: { status: 'failed', error, retryCount: MAX_ATTEMPTS } }
+      : { $set: { status: 'failed', error }, $inc: { retryCount: 1 } },
+  );
+}
+
+async function findById(userId, id) {
+  return toPlain(await EmailEvent.findOne({ userId, _id: id }).lean());
+}
+
+/** Resets an email for a fresh extraction, only from the allowed states. */
+async function resetForReprocess(userId, id) {
+  const doc = await EmailEvent.findOneAndUpdate(
+    {
+      userId,
+      _id: id,
+      $or: [
+        { status: trusted({ $in: ['extracted', 'failed', 'needs_review'] }) },
+        { status: 'ignored', aiResult: trusted({ $exists: true }) },
+      ],
+    },
+    {
+      $set: { status: 'queued', retryCount: 0, error: null, confidence: null },
+      $unset: { aiResult: 1, aiMeta: 1 },
+    },
+    { returnDocument: 'after' },
+  ).lean();
+  return toPlain(doc);
+}
+
+async function countQueued(userId) {
+  return EmailEvent.countDocuments({
+    userId,
+    $or: [{ status: 'queued' }, { status: 'failed', retryCount: trusted({ $lt: MAX_ATTEMPTS }) }],
+  });
+}
+
 /** Data rule: deleting an application unlinks its emails. */
 async function unlinkApplication(userId, applicationId) {
   const res = await EmailEvent.updateMany({ userId, applicationId }, { $set: { applicationId: null } });
@@ -113,6 +199,14 @@ export const emailEventRepository = {
   findDecidableForRule,
   setStatusIfDecidable,
   countByStatus,
+  requeueStale,
+  claimNext,
+  release,
+  saveExtraction,
+  markAttemptFailed,
+  findById,
+  resetForReprocess,
+  countQueued,
   unlinkApplication,
   deleteAllForUser,
 };
